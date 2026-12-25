@@ -36,8 +36,8 @@ struct HeaderView: View {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 11, weight: .semibold))
                     .rotationEffect(.degrees(rotation))
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
+                    .frame(width: 18, height: 18)
+                    .subtleHover(cornerRadius: 6, horizontal: 3, vertical: 3)
             }
             .buttonStyle(.plain)
             .foregroundStyle(isRefreshing ? Theme.accent : .secondary)

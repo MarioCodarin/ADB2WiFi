@@ -27,6 +27,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         configureStatusItem()
+        updateStatusIcon()
         observeDevices()
     }
 
@@ -81,13 +82,16 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         PopoverOpenPanel.present(from: popover) { [weak self] url in
             guard let self, let url else { return }
             self.settings.adbPathOverride = url
-            Task { await self.store.refreshVersion() }
+            if !self.popoverModel.showingSettings {
+                Task { await self.store.refreshVersion() }
+            }
         }
     }
 
     private func observeDevices() {
         withObservationTracking {
             _ = store.devices
+            _ = store.globalError
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.checkReadyNotifications()
@@ -109,12 +113,15 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         guard let button = statusItem.button else { return }
         let connected = store.connectedCount
         button.image = LogoMark.menuBarTemplate(connected: connected > 0)
-        if store.devices.isEmpty {
+        if store.globalError?.needsADBSetup == true {
+            button.toolTip = "ADB2WiFi — ADB not found"
+        } else if store.devices.isEmpty {
             button.toolTip = "ADB2WiFi — no phones"
         } else if connected > 0 {
             button.toolTip = "ADB2WiFi — \(connected) on Wi-Fi"
         } else {
-            button.toolTip = "ADB2WiFi — \(store.devices.count) via USB"
+            let count = store.devices.count
+            button.toolTip = "ADB2WiFi — \(count) \(count == 1 ? "phone" : "phones") via USB"
         }
     }
 
@@ -206,8 +213,10 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     @objc
     private func togglePopover(_ sender: Any?) {
-        guard let button = statusItem.button else { return }
-        if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.type == .rightMouseDown {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || event.type == .rightMouseDown
+               || ((event.type == .leftMouseUp || event.type == .leftMouseDown)
+                   && event.modifierFlags.contains(.control)) {
             showContextMenu()
             return
         }
@@ -217,6 +226,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             popover.performClose(sender)
             return
         }
+        guard let button = statusItem.button else { return }
         popoverModel.showingSettings = false
         NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)

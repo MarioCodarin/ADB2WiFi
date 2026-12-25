@@ -62,4 +62,20 @@ public enum AppError: Equatable, Error, Sendable {
         default: false
         }
     }
+
+    /// Stable case name for diagnostics. Raw `adb` output can contain an endpoint or serial.
+    public var diagnosticLabel: String {
+        switch self {
+        case .missingADB: "missingADB"
+        case .authorizationPending: "authorizationPending"
+        case .deviceOffline: "deviceOffline"
+        case .missingWiFiAddress: "missingWiFiAddress"
+        case .unreachableEndpoint: "unreachableEndpoint"
+        case .usbRemoved: "usbRemoved"
+        case .timeout: "timeout"
+        case .identityMismatch: "identityMismatch"
+        case .adbLaunchFailed: "adbLaunchFailed"
+        case .adbOutput: "adbOutput"
+        }
+    }
 }

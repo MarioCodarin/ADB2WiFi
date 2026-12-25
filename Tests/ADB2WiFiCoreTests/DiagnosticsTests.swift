@@ -69,3 +69,21 @@ private let fixedDate = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(Diagnostics.redact("/Users/mario", homeDirectory: "/Users/mario") == "~")
     #expect(Diagnostics.redact("/Users/mariocodarin/bin/adb", homeDirectory: "/Users/mario") == "/Users/mariocodarin/bin/adb")
 }
+
+@Test func allAppErrorDiagnosticLabelsAreStableAndRedacted() {
+    let cases: [(AppError, String)] = [
+        (.missingADB, "missingADB"),
+        (.authorizationPending, "authorizationPending"),
+        (.deviceOffline, "deviceOffline"),
+        (.missingWiFiAddress, "missingWiFiAddress"),
+        (.unreachableEndpoint, "unreachableEndpoint"),
+        (.usbRemoved, "usbRemoved"),
+        (.timeout, "timeout"),
+        (.identityMismatch, "identityMismatch"),
+        (.adbLaunchFailed("secret /Users/mario/adb"), "adbLaunchFailed"),
+        (.adbOutput("192.0.2.42:5555 TEST00000001"), "adbOutput"),
+    ]
+    for (error, expected) in cases {
+        #expect(error.diagnosticLabel == expected)
+    }
+}

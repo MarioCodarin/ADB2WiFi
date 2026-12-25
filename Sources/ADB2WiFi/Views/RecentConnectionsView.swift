@@ -34,20 +34,18 @@ struct RecentConnectionsView: View {
     }
 
     private func row(_ connection: RememberedDevice) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let displayName = connection.model.isEmpty ? "Android phone" : connection.model
+        return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Theme.iconFill)
-                        .frame(width: 28, height: 28)
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.accent)
-                }
-                .accessibilityHidden(true)
+                IconBadge(
+                    systemImage: "clock.arrow.circlepath",
+                    size: 28,
+                    iconSize: 12,
+                    cornerRadius: 7
+                )
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(connection.model.isEmpty ? "Android phone" : connection.model)
+                    Text(displayName)
                         .font(.system(size: 11, weight: .semibold))
                         .lineLimit(1)
                     Text(connection.endpoint)
@@ -67,27 +65,27 @@ struct RecentConnectionsView: View {
                     Button("Reconnect") { reconnect(connection) }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
-                        .accessibilityLabel("Reconnect \(connection.model)")
+                        .accessibilityLabel("Reconnect \(displayName)")
                     Button {
                         onForget(connection)
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .bold))
-                            .frame(width: 18, height: 18)
+                            .frame(width: 14, height: 14)
+                            .subtleHover(cornerRadius: 5, horizontal: 4, vertical: 4)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
                     .help("Forget this phone")
-                    .accessibilityLabel("Forget \(connection.model)")
+                    .accessibilityLabel("Forget \(displayName)")
                 }
             }
 
-            HStack(spacing: 3) {
-                Text("Last connected")
-                Text(connection.lastConnected, style: .relative)
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                Text("Last connected \(RelativeTimestamp.string(for: connection.lastConnected, relativeTo: context.date))")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
             }
-            .font(.system(size: 9))
-            .foregroundStyle(.tertiary)
 
             if failures.contains(connection.identity) {
                 Text("Not reachable. Check that the phone is on Wi-Fi.")
@@ -97,9 +95,9 @@ struct RecentConnectionsView: View {
             }
         }
         .padding(9)
-        .background(Theme.cardFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Theme.cardFill, in: RoundedRectangle(cornerRadius: Theme.rowCorner, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.rowCorner, style: .continuous)
                 .strokeBorder(Theme.cardStroke)
         )
         .accessibilityElement(children: .contain)

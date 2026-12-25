@@ -89,12 +89,47 @@ func rememberedConnectionsPersistModelAndForget() {
 }
 
 @Test @MainActor
-func rememberedConnectionsAreCapped() {
+func rememberedConnectionsAreCappedAndEvictOldest() {
     let settings = AppSettings(storage: InMemoryDefaults())
+    let base = Date(timeIntervalSince1970: 1_700_000_000)
     for index in 0..<25 {
-        settings.remember(endpoint: "192.0.2.\(index):5555", for: "TEST\(index)")
+        settings.remember(
+            endpoint: "192.0.2.\(index):5555",
+            for: "TEST\(index)",
+            lastConnected: base.addingTimeInterval(Double(index) * 60)
+        )
     }
     #expect(settings.rememberedConnections.count == 20)
+    // Oldest five (TEST0...TEST4) must be evicted; newest twenty (TEST5...TEST24) kept.
+    for index in 0..<5 {
+        #expect(settings.rememberedEndpoint(for: "TEST\(index)") == nil)
+    }
+    for index in 5..<25 {
+        #expect(settings.rememberedEndpoint(for: "TEST\(index)") == "192.0.2.\(index):5555")
+    }
+}
+
+@Test @MainActor
+func rememberedConnectionsBreakEqualTimestampTiesDeterministically() {
+    let settings = AppSettings(storage: InMemoryDefaults())
+    let sameDate = Date(timeIntervalSince1970: 1_700_000_000)
+    for index in 0..<20 {
+        settings.remember(
+            endpoint: "192.0.2.\(index):5555",
+            for: String(format: "DEV%02d", index),
+            lastConnected: sameDate
+        )
+    }
+    // Inserting a backdated entry keeps the new entry and evicts the lexicographically smallest key (DEV00).
+    settings.remember(
+        endpoint: "192.0.2.99:5555",
+        for: "NEWEST",
+        lastConnected: sameDate.addingTimeInterval(-60)
+    )
+    #expect(settings.rememberedConnections.count == 20)
+    #expect(settings.rememberedEndpoint(for: "NEWEST") == "192.0.2.99:5555")
+    #expect(settings.rememberedEndpoint(for: "DEV00") == nil)
+    #expect(settings.rememberedEndpoint(for: "DEV01") == "192.0.2.1:5555")
 }
 
 @Test @MainActor

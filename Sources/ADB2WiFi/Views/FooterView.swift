@@ -8,6 +8,7 @@ struct FooterView: View {
         HStack(spacing: 12) {
             Button(action: onSettings) {
                 Label("Settings", systemImage: "gearshape")
+                    .subtleHover(cornerRadius: 5, horizontal: 6, vertical: 3)
             }
             .accessibilityLabel("Settings")
 
@@ -21,6 +22,7 @@ struct FooterView: View {
 
             Button(action: onQuit) {
                 Label("Quit", systemImage: "power")
+                    .subtleHover(cornerRadius: 5, horizontal: 6, vertical: 3)
             }
             .accessibilityLabel("Quit ADB2WiFi")
         }
@@ -28,7 +30,7 @@ struct FooterView: View {
         .labelStyle(.titleAndIcon)
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
     }
 }

@@ -113,7 +113,8 @@ extension Device {
         case .awaitingAddress:
             return "Enter IPv4 address"
         case .readyToUnplug:
-            return "Ready, unplug USB"
+            if usb != nil { return "Ready, unplug USB" }
+            return isWiFiConnected ? "Wi-Fi connected" : nil
         case .failed(let error):
             return "Failed, \(error.displayedGuidance)"
         }

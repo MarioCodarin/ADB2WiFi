@@ -638,3 +638,75 @@ func autoReconnectIgnoresDevicesThatAreAlreadyOnWiFi() async {
 
     #expect(runner.calls.isEmpty)
 }
+
+@Test @MainActor
+func disconnectClearsStateWhenDeviceAlreadyGone() async {
+    let runner = FakeCommandRunner(handlers: [
+        { _ in ok(pixelUSBListing) },
+        { _ in ok("TEST00000001\n") },
+        { _ in ok("Pixel 8\n") },
+        { _ in ok("", stderr: "error: no such device '192.0.2.42:5555'\n", exitCode: 1) },
+    ])
+    let (store, coordinator) = makeHarness(runner: runner)
+    await store.refresh()
+
+    var device = store.device(for: pixel.identity)!
+    device.network = Transport(serial: "192.0.2.42:5555", state: .device, verified: true)
+    device.operation = .readyToUnplug
+    store.update(device)
+    store.rememberEndpoint("192.0.2.42:5555", for: pixel.identity)
+
+    await coordinator.disconnect(identity: pixel.identity)
+    #expect(store.device(for: pixel.identity)?.isWiFiConnected == false)
+    #expect(store.device(for: pixel.identity)?.operation == .idle)
+    #expect(store.rememberedEndpoint(for: pixel.identity) == nil)
+}
+
+@Test @MainActor
+func disconnectClearsStateOnDeviceNotFoundError() async {
+    let runner = FakeCommandRunner(handlers: [
+        { _ in ok(pixelUSBListing) },
+        { _ in ok("TEST00000001\n") },
+        { _ in ok("Pixel 8\n") },
+        { _ in ok("", stderr: "error: device '192.0.2.42:5555' not found\n", exitCode: 1) },
+    ])
+    let (store, coordinator) = makeHarness(runner: runner)
+    await store.refresh()
+
+    var device = store.device(for: pixel.identity)!
+    device.network = Transport(serial: "192.0.2.42:5555", state: .device, verified: true)
+    device.operation = .readyToUnplug
+    store.update(device)
+    store.rememberEndpoint("192.0.2.42:5555", for: pixel.identity)
+
+    await coordinator.disconnect(identity: pixel.identity)
+    #expect(store.device(for: pixel.identity)?.isWiFiConnected == false)
+    #expect(store.device(for: pixel.identity)?.operation == .idle)
+    #expect(store.rememberedEndpoint(for: pixel.identity) == nil)
+}
+
+@Test @MainActor
+func disconnectDoesNotSwallowUnrelatedNotFoundError() async {
+    let runner = FakeCommandRunner(handlers: [
+        { _ in ok(pixelUSBListing) },
+        { _ in ok("TEST00000001\n") },
+        { _ in ok("Pixel 8\n") },
+        { _ in ok("", stderr: "/bin/sh: adb: command not found\n", exitCode: 127) },
+    ])
+    let (store, coordinator) = makeHarness(runner: runner)
+    await store.refresh()
+
+    var device = store.device(for: pixel.identity)!
+    device.network = Transport(serial: "192.0.2.42:5555", state: .device, verified: true)
+    device.operation = .readyToUnplug
+    store.update(device)
+    store.rememberEndpoint("192.0.2.42:5555", for: pixel.identity)
+
+    await coordinator.disconnect(identity: pixel.identity)
+    #expect(store.device(for: pixel.identity)?.isWiFiConnected == true)
+    #expect(store.rememberedEndpoint(for: pixel.identity) == "192.0.2.42:5555")
+    guard case .failed(.adbOutput) = store.device(for: pixel.identity)?.operation else {
+        Issue.record("expected failed(.adbOutput), got \(String(describing: store.device(for: pixel.identity)?.operation))")
+        return
+    }
+}

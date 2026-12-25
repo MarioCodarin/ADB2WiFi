@@ -55,7 +55,10 @@ public final class DeviceStore {
     @ObservationIgnored private var modelBySerialNo: [String: String] = [:]
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var intervalWaitTask: Task<Void, Error>?
+    @ObservationIgnored private var intervalWaitTaskID: UUID?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshTaskID: UUID?
+    @ObservationIgnored private var versionGeneration = 0
     @ObservationIgnored private var userRefreshCount = 0
 
     public var port: Int { settings.port }
@@ -146,8 +149,11 @@ public final class DeviceStore {
     }
 
     public func refreshVersion() async {
-        adbPath = resolvedExecutable()
-        guard let executable = adbPath else {
+        versionGeneration += 1
+        let generation = versionGeneration
+        let resolved = resolvedExecutable()
+        adbPath = resolved
+        guard let executable = resolved else {
             adbVersion = nil
             Log.settings.notice("adb version unavailable")
             return
@@ -155,11 +161,13 @@ public final class DeviceStore {
         let client = ADBClient(executable: executable, runner: runner)
         do {
             let version = try await client.version()
+            guard generation == versionGeneration else { return }
             adbVersion = version
             Log.settings.notice("adb version=\(version, privacy: .public)")
         } catch is CancellationError {
             return
         } catch {
+            guard generation == versionGeneration else { return }
             adbVersion = nil
             Log.settings.error("adb version failed error=\(String(describing: error), privacy: .private)")
         }
@@ -179,15 +187,20 @@ public final class DeviceStore {
             }
         }
 
-        if let refreshTask {
+        if let refreshTask, !refreshTask.isCancelled {
             await refreshTask.value
             return
         }
 
+        let id = UUID()
         let task = Task { await self.performRefresh() }
         refreshTask = task
+        refreshTaskID = id
         await task.value
-        refreshTask = nil
+        if refreshTaskID == id {
+            refreshTask = nil
+            refreshTaskID = nil
+        }
     }
 
     private func performRefresh() async {
@@ -238,6 +251,7 @@ public final class DeviceStore {
                 identities[transport.serial] = DeviceIdentity(serialNo: transport.serial)
             }
 
+            try Task.checkCancellation()
             let previous = Set(devices.map(\.identity))
             devices = TransportMerger.merge(
                 existing: devices,
@@ -287,7 +301,11 @@ public final class DeviceStore {
         intervalWaitTask?.cancel()
         pollTask?.cancel()
         refreshTask?.cancel()
+        intervalWaitTask = nil
+        intervalWaitTaskID = nil
         pollTask = nil
+        refreshTask = nil
+        refreshTaskID = nil
         Log.devices.notice("polling stopped")
     }
 
@@ -336,16 +354,21 @@ public final class DeviceStore {
     private func waitForNextInterval() async {
         let interval = currentPollInterval
         Log.devices.debug("poll sleep interval=\(interval.inMilliseconds, privacy: .public)ms")
+        let id = UUID()
         let wait = Task { [clock] in
             try await clock.sleep(for: interval)
         }
         intervalWaitTask = wait
+        intervalWaitTaskID = id
         await withTaskCancellationHandler {
             _ = try? await wait.value
         } onCancel: {
             wait.cancel()
         }
-        intervalWaitTask = nil
+        if intervalWaitTaskID == id {
+            intervalWaitTask = nil
+            intervalWaitTaskID = nil
+        }
     }
 
     private func ignoreGetpropFailure(_ body: () async throws -> String) async throws -> String? {

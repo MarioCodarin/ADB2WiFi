@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: DeviceStore?
     private var coordinator: ConnectionCoordinator?
     private var statusItemController: StatusItemController?
+    private var wakeReconnectTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -69,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Log.app.notice("terminate")
+        wakeReconnectTask?.cancel()
         store?.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
@@ -87,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleWillSleep(_ notification: Notification) {
         // No `adb` subprocesses while the Mac is asleep.
         Log.app.notice("system will sleep; pausing polling")
+        wakeReconnectTask?.cancel()
+        wakeReconnectTask = nil
         store?.stop()
     }
 
@@ -95,9 +99,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Log.app.notice("system woke; resuming polling")
         store?.start()
         guard let coordinator else { return }
-        Task {
+        wakeReconnectTask?.cancel()
+        wakeReconnectTask = Task { [weak self] in
+            defer { self?.wakeReconnectTask = nil }
             // Give Wi-Fi a moment to come back after wake before retrying.
-            try? await Task.sleep(for: .seconds(2))
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch {
+                return
+            }
             await coordinator.reconnectRememberedEndpoints()
         }
     }

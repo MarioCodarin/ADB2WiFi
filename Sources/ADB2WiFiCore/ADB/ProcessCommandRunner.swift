@@ -46,25 +46,38 @@ public struct ProcessCommandRunner: CommandRunning {
         let watchdog = Task {
             do {
                 try await Task.sleep(for: timeout)
+                guard !Task.isCancelled, !exit.isSignaled else { return }
+                timedOut.set()
+                Self.signal(process, SIGTERM)
+                try await Task.sleep(for: Self.killGrace)
+                guard !Task.isCancelled, !exit.isSignaled else { return }
+                Self.signal(process, SIGINT)
+                try await Task.sleep(for: Self.killGrace)
+                guard !Task.isCancelled, !exit.isSignaled else { return }
+                Self.signal(process, SIGKILL)
             } catch {
                 return
             }
-            timedOut.set()
-            Self.signal(process, SIGTERM)
-            try? await Task.sleep(for: Self.killGrace)
-            Self.signal(process, SIGINT)
-            try? await Task.sleep(for: Self.killGrace)
-            Self.signal(process, SIGKILL)
         }
+
+        let escalation = CancelEscalation()
 
         await withTaskCancellationHandler {
             await exit.wait()
         } onCancel: {
+            guard !exit.isSignaled else { return }
             Self.signal(process, SIGTERM)
-            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+            escalation.start {
+                do {
+                    try await Task.sleep(for: Self.killGrace)
+                } catch {
+                    return
+                }
+                guard !exit.isSignaled else { return }
                 Self.signal(process, SIGKILL)
             }
         }
+        escalation.cancel()
         watchdog.cancel()
 
         let stdout = await stdoutReader.value
@@ -81,6 +94,7 @@ public struct ProcessCommandRunner: CommandRunning {
     }
 
     private static func readAll(_ handle: FileHandle, limit: Int) -> String {
+        defer { try? handle.close() }
         var data = Data()
         var truncated = false
 
@@ -136,6 +150,10 @@ private final class ExitSignal: @unchecked Sendable {
         }
     }
 
+    var isSignaled: Bool {
+        lock.withLock { signaled }
+    }
+
     func signal() {
         let pending: CheckedContinuation<Void, Never>? = lock.withLock {
             guard !signaled else { return nil }
@@ -154,4 +172,28 @@ private final class TimeoutFlag: @unchecked Sendable {
 
     func set() { lock.withLock { value = true } }
     var isSet: Bool { lock.withLock { value } }
+}
+
+private final class CancelEscalation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: Task<Void, Never>?
+    private var cancelled = false
+
+    func start(_ body: @escaping @Sendable () async -> Void) {
+        lock.withLock {
+            guard !cancelled else { return }
+            task?.cancel()
+            task = Task.detached(priority: .utility, operation: body)
+        }
+    }
+
+    func cancel() {
+        let pending = lock.withLock { () -> Task<Void, Never>? in
+            cancelled = true
+            let current = task
+            task = nil
+            return current
+        }
+        pending?.cancel()
+    }
 }

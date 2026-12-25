@@ -97,16 +97,19 @@ public final class AppSettings {
         rememberedConnections[serialNo]?.endpoint
     }
 
-    public func remember(endpoint: String, model: String = "", for serialNo: String) {
+    public func remember(endpoint: String, model: String = "", for serialNo: String, lastConnected: Date = Date()) {
         guard !serialNo.isEmpty, !endpoint.isEmpty else { return }
         let previousModel = rememberedConnections[serialNo]?.model ?? ""
         rememberedConnections[serialNo] = RememberedConnection(
             endpoint: endpoint,
             model: model.isEmpty ? previousModel : model,
-            lastConnected: Date()
+            lastConnected: lastConnected
         )
         while rememberedConnections.count > Self.rememberedLimit,
-              let oldest = rememberedConnections.keys.first(where: { $0 != serialNo }) {
+              let oldest = rememberedConnections
+                  .filter({ $0.key != serialNo })
+                  .min(by: { ($0.value.lastConnected, $0.key) < ($1.value.lastConnected, $1.key) })?
+                  .key {
             rememberedConnections.removeValue(forKey: oldest)
         }
         persistRemembered()

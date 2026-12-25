@@ -151,16 +151,23 @@ struct PopoverRootView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            Button("Retry") {
-                Task { await store.refresh(userInitiated: true) }
+            if error.needsADBSetup {
+                Button("Choose adb…", action: onChooseADB)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+            } else {
+                Button("Retry") {
+                    Task { await store.refresh(userInitiated: true) }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Theme.accent)
             }
-            .buttonStyle(.plain)
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(Theme.accent)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private func showSettings() {

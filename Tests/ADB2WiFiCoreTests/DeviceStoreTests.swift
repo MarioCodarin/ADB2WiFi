@@ -529,3 +529,35 @@ func recentConnectionsExcludeCurrentlyListedDevices() {
     store.update(Device.testUSBAuthorized)
     #expect(store.recentConnections.isEmpty)
 }
+
+@Test @MainActor
+func stopDuringInFlightRefreshAllowsImmediateFreshRefresh() async {
+    let gate = RefreshGate()
+    let firstListing = """
+    List of devices attached
+    TEST00000001         device usb:1-1 model:Pixel_8
+    """
+    let secondListing = """
+    List of devices attached
+    """
+    let runner = FakeCommandRunner(handlers: [
+        { _ in
+            await gate.waitToProceed()
+            return ok(firstListing)
+        },
+        { _ in ok(secondListing) },
+    ])
+    let store = makeStore(runner: runner)
+
+    let firstTask = Task { await store.refresh() }
+    await gate.waitUntilArrived()
+
+    store.stop()
+    await store.refresh()
+    #expect(runner.calls.count == 2)
+    #expect(store.devices.isEmpty)
+
+    gate.release()
+    await firstTask.value
+    #expect(store.devices.isEmpty)
+}

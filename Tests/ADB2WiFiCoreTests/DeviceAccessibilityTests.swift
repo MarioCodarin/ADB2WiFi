@@ -55,6 +55,26 @@ import Testing
     #expect(device.accessibilityValue == "USB and Wi-Fi, 192.0.2.42:5555, Ready, unplug USB")
 }
 
+@Test func accessibilityValueForReadyToUnplugAfterUnplugSaysWiFiConnected() {
+    let device = Device(
+        identity: DeviceIdentity(serialNo: "READYUSB01"),
+        model: "Pixel 8 Pro",
+        network: Transport(serial: "192.0.2.42:5555", state: .device, verified: true),
+        operation: .readyToUnplug
+    )
+    #expect(device.accessibilityValue == "Wi-Fi, 192.0.2.42:5555, Wi-Fi connected")
+}
+
+@Test func accessibilityValueForReadyToUnplugOfflineOmitsConnectedClaim() {
+    let device = Device(
+        identity: DeviceIdentity(serialNo: "READYUSB01"),
+        model: "Pixel 8 Pro",
+        network: Transport(serial: "192.0.2.42:5555", state: .offline, verified: false),
+        operation: .readyToUnplug
+    )
+    #expect(device.accessibilityValue == "Wi-Fi, 192.0.2.42:5555")
+}
+
 @Test func accessibilityValueForWiFiOnlyIncludesEndpoint() {
     let device = Device(
         identity: DeviceIdentity(serialNo: "WIFIONLY01"),

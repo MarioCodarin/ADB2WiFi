@@ -37,9 +37,13 @@ struct DeviceCardView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: device.operation)
         .onHover { hovering in isHovering = hovering }
         .focusSection()
-        .onChange(of: device.operation, initial: true) { _, operation in
-            if case .awaitingAddress(let suggested) = operation, addressText.isEmpty {
-                addressText = suggested ?? ""
+        .onChange(of: device.operation, initial: true) { oldOperation, operation in
+            if case .awaitingAddress(let suggested) = operation {
+                if !oldOperation.isAwaitingAddress || addressText.isEmpty {
+                    addressText = suggested ?? ""
+                }
+            } else if oldOperation.isAwaitingAddress {
+                addressText = ""
             }
         }
         .accessibilityElement(children: .contain)
@@ -49,15 +53,7 @@ struct DeviceCardView: View {
 
     private var identityRow: some View {
         HStack(alignment: .top, spacing: 9) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Theme.iconFill)
-                    .frame(width: 30, height: 30)
-                Image(systemName: "iphone")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Theme.accent)
-            }
-            .accessibilityHidden(true)
+            IconBadge(systemImage: "iphone")
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.model.isEmpty ? "Android phone" : device.model)
@@ -65,7 +61,7 @@ struct DeviceCardView: View {
                     .lineLimit(1)
                 Text(device.identity.shortSerial)
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .accessibilityLabel("Serial \(device.identity.shortSerial)")
             }
@@ -85,13 +81,15 @@ struct DeviceCardView: View {
                         text: "Wi-Fi",
                         systemImage: "wifi",
                         tint: device.isWiFiConnected ? Theme.success : .secondary,
-                        emphasized: device.isWiFiConnected
+                        emphasized: device.isWiFiConnected,
+                        emphasizedFill: Theme.successFill
                     )
                 }
             }
             .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(device.accessibilityValue)
     }
 
     private func endpointRow(_ endpoint: String) -> some View {
@@ -127,12 +125,21 @@ struct DeviceCardView: View {
                 detail: "More than one Wi-Fi address was found. Pick the one on your network."
             )
         case .readyToUnplug:
-            StatusLine(
-                systemImage: "checkmark.circle.fill",
-                tint: Theme.success,
-                title: "You’re on Wi-Fi",
-                detail: "Unplug USB to finish. The connection stays up."
-            )
+            if device.usb != nil {
+                StatusLine(
+                    systemImage: "checkmark.circle.fill",
+                    tint: Theme.success,
+                    title: "You’re on Wi-Fi",
+                    detail: "Unplug USB to finish. The connection stays up."
+                )
+            } else {
+                StatusLine(
+                    systemImage: "checkmark.circle.fill",
+                    tint: Theme.success,
+                    title: "Wi-Fi connected",
+                    detail: "This Mac can run adb over Wi-Fi."
+                )
+            }
         case .failed(let error):
             StatusLine(
                 systemImage: "exclamationmark.triangle.fill",
@@ -165,6 +172,20 @@ struct DeviceCardView: View {
                 tint: Theme.success,
                 title: "Wi-Fi connected",
                 detail: "This Mac can run adb over Wi-Fi."
+            )
+        } else if device.network?.state == .unauthorized {
+            StatusLine(
+                systemImage: "lock.shield.fill",
+                tint: Theme.warning,
+                title: "Authorization needed",
+                detail: AppError.authorizationPending.displayedGuidance
+            )
+        } else if device.network?.state == .offline {
+            StatusLine(
+                systemImage: "wifi.slash",
+                tint: Theme.warning,
+                title: "Wi-Fi offline",
+                detail: "This Wi-Fi endpoint stopped responding. Disconnect or plug in USB."
             )
         }
     }
@@ -224,7 +245,25 @@ struct DeviceCardView: View {
             .controlSize(.large)
             .focused($focusedControl, equals: .connect)
             .accessibilityHint("Enables Wi-Fi ADB, connects, and verifies this phone.")
+        } else if device.network != nil {
+            HStack {
+                Spacer()
+                disconnectButton
+            }
         }
+    }
+
+    private var disconnectButton: some View {
+        Button(action: onDisconnect) {
+            Text("Disconnect")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .subtleHover(cornerRadius: 5, horizontal: 6, vertical: 3)
+        }
+        .buttonStyle(.plain)
+        .help(ConnectionCoordinator.disconnectHelpText)
+        .accessibilityHint(ConnectionCoordinator.disconnectHelpText)
+        .focused($focusedControl, equals: .disconnect)
     }
 
     private var connectedActions: some View {
@@ -245,13 +284,7 @@ struct DeviceCardView: View {
                 .accessibilityHint("Opens a Terminal window with an adb shell for this phone.")
             }
             Spacer(minLength: 4)
-            Button("Disconnect", action: onDisconnect)
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .help(ConnectionCoordinator.disconnectHelpText)
-                .accessibilityHint(ConnectionCoordinator.disconnectHelpText)
-                .focused($focusedControl, equals: .disconnect)
+            disconnectButton
         }
     }
 
@@ -268,11 +301,22 @@ struct DeviceCardView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .focused($focusedControl, equals: .retry)
-            Button("Cancel", action: onCancel)
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+            Button(action: onCancel) {
+                Text("Cancel")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .subtleHover(cornerRadius: 5, horizontal: 6, vertical: 3)
+            }
+            .buttonStyle(.plain)
         }
+    }
+
+    private var trimmedAddress: String {
+        addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isAddressValid: Bool {
+        Endpoint.normalize(trimmedAddress) != nil
     }
 
     private var addressPrompt: some View {
@@ -282,19 +326,32 @@ struct DeviceCardView: View {
                 .font(.system(size: 11, design: .monospaced))
                 .focused($focusedControl, equals: .addressField)
                 .accessibilityLabel("IPv4 address")
+                .onSubmit {
+                    if isAddressValid { onContinue(trimmedAddress) }
+                }
+            if !trimmedAddress.isEmpty && !isAddressValid {
+                Text("Enter a valid IPv4 address (optionally with :port).")
+                    .font(.system(size: 9))
+                    .foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Button("Continue") {
-                    onContinue(addressText)
+                    onContinue(trimmedAddress)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .disabled(addressText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!isAddressValid)
                 .focused($focusedControl, equals: .continueButton)
                 Spacer()
-                Button("Cancel", action: onCancel)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                Button(action: onCancel) {
+                    Text("Cancel")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .subtleHover(cornerRadius: 5, horizontal: 6, vertical: 3)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(focusedControl != nil ? .cancelAction : nil)
             }
         }
     }

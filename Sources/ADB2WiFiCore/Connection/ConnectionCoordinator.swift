@@ -75,7 +75,7 @@ public final class ConnectionCoordinator {
     }
 
     public func disconnect(identity: DeviceIdentity) async {
-        guard var device = store.device(for: identity) else { return }
+        guard let device = store.device(for: identity) else { return }
         let endpoint = device.network?.serial ?? store.rememberedEndpoint(for: identity)
         guard let endpoint else {
             Log.connection.debug("disconnect ignored: no endpoint")
@@ -83,21 +83,30 @@ public final class ConnectionCoordinator {
         }
         guard let client = requireClient(for: identity) else { return }
         Log.connection.notice("disconnect device=\(identity.serialNo, privacy: .private)")
+        let alreadyDisconnected: Bool
         do {
             try await client.disconnect(endpoint: endpoint)
+            alreadyDisconnected = false
         } catch is CancellationError {
             return
         } catch {
-            let appError = AppError(mapping: error)
-            Log.connection.error("disconnect failed error=\(String(describing: appError), privacy: .private)")
-            fail(identity, appError)
-            return
+            if Self.isAlreadyDisconnectedError(error) {
+                alreadyDisconnected = true
+            } else {
+                let appError = AppError(mapping: error)
+                Log.connection.error("disconnect failed error=\(String(describing: appError), privacy: .private)")
+                fail(identity, appError)
+                return
+            }
         }
-        device.network = nil
-        device.operation = .idle
-        store.update(device)
+        update(identity) {
+            $0.network = nil
+            $0.operation = .idle
+        }
         store.forgetEndpoint(for: identity)
-        Log.connection.notice("disconnect ok")
+        Log.connection.notice(
+            "disconnect \(alreadyDisconnected ? "already-gone" : "ok", privacy: .public)"
+        )
     }
 
     /// Re-discovers the Wi-Fi IPv4 over USB.
@@ -125,6 +134,7 @@ public final class ConnectionCoordinator {
         let deadline = ContinuousClock.now + .seconds(6)
 
         for remembered in candidates {
+            guard !Task.isCancelled else { return }
             if ContinuousClock.now >= deadline { break }
             if connectingIdentities.contains(remembered.identity) { continue }
             if let device = store.device(for: remembered.identity) {
@@ -221,14 +231,7 @@ public final class ConnectionCoordinator {
         guard let usb = snapshot.usb else {
             throw AppError.usbRemoved
         }
-        switch usb.state {
-        case .unauthorized:
-            throw AppError.authorizationPending
-        case .offline, .unknown:
-            throw AppError.deviceOffline
-        case .device:
-            break
-        }
+        try validateUSBState(usb.state)
 
         let usbSerial = usb.serial
         let capturedSerialNo = identity.serialNo
@@ -295,7 +298,11 @@ public final class ConnectionCoordinator {
         guard let usb = transports.first(where: { $0.serial == serial && !$0.isNetwork }) else {
             throw AppError.usbRemoved
         }
-        switch usb.state {
+        try validateUSBState(usb.state)
+    }
+
+    private func validateUSBState(_ state: Availability) throws {
+        switch state {
         case .unauthorized:
             throw AppError.authorizationPending
         case .offline, .unknown:
@@ -303,6 +310,16 @@ public final class ConnectionCoordinator {
         case .device:
             break
         }
+    }
+
+    private static func isAlreadyDisconnectedError(_ error: Error) -> Bool {
+        guard case ADBError.nonZeroExit(let result) = error else { return false }
+        let combined = (result.stderr + "\n" + result.stdout).lowercased()
+        if combined.contains("no such device") { return true }
+        return combined.range(
+            of: #"device\s+'[^']*'\s+not found"#,
+            options: .regularExpression
+        ) != nil
     }
 
     /// `adb connect` timeout is the remaining 20s budget, not a fresh 8s that can overrun it.
